@@ -86,7 +86,9 @@ export default defineConfig({
   locales: {
     root: {
       label: '简体中文',
-      lang: 'zh-cmn-Hans'
+      lang: 'zh-cmn-Hans',
+      // 中文内容在 docs/zh/ 下，link 与目录前缀一致，语言切换器才能算出正确的对应页 URL
+      link: '/zh/'
     },
     en: {
       label: 'English',
