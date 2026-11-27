@@ -177,6 +177,30 @@ func refreshTopic(client sarama.Client, topic string) error {
 	return nil
 }
 
+// getOffset fetches one partition offset with retries. Right after topic
+// creation the broker can still answer NOT_LEADER for a moment even though the
+// client cache has been refreshed, so a single attempt is not reliable.
+func getOffset(client sarama.Client, topic string, partition int32, offsetTime int64) (int64, error) {
+	var lastErr error
+	for attempt := 0; attempt < 5; attempt++ {
+		if attempt > 0 {
+			time.Sleep(500 * time.Millisecond)
+		}
+		off, err := client.GetOffset(topic, partition, offsetTime)
+		if err == nil {
+			return off, nil
+		}
+		lastErr = err
+		switch err {
+		case sarama.ErrNotLeaderForPartition, sarama.ErrUnknownTopicOrPartition, sarama.ErrReplicaNotAvailable:
+			continue
+		default:
+			return 0, err
+		}
+	}
+	return 0, lastErr
+}
+
 func topicMetadata(admin sarama.ClusterAdmin, name string) (*sarama.TopicMetadata, error) {
 	metadatas, err := admin.DescribeTopics([]string{name})
 	if err != nil {
@@ -192,11 +216,11 @@ func topicMetadata(admin sarama.ClusterAdmin, name string) (*sarama.TopicMetadat
 }
 
 func describePartition(client sarama.Client, topic string, p *sarama.PartitionMetadata) (PartitionInfo, error) {
-	earliest, err := client.GetOffset(topic, p.ID, sarama.OffsetOldest)
+	earliest, err := getOffset(client, topic, p.ID, sarama.OffsetOldest)
 	if err != nil {
 		return PartitionInfo{}, wrap(fmt.Sprintf("fetch earliest offset of partition %d", p.ID), "", err)
 	}
-	latest, err := client.GetOffset(topic, p.ID, sarama.OffsetNewest)
+	latest, err := getOffset(client, topic, p.ID, sarama.OffsetNewest)
 	if err != nil {
 		return PartitionInfo{}, wrap(fmt.Sprintf("fetch latest offset of partition %d", p.ID), "", err)
 	}

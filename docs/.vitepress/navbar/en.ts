@@ -9,7 +9,7 @@ export const navbarEn: DefaultTheme.NavItem[] = [
                 link: '/en/open-source/kind/index'
             },
             {
-                text: '<span class="nav-item"><img class="nav-logo nav-logo-kafka" src="/icons/kafka.svg" alt="" />Kafka -- Local Setup & Golang Verification</span>',
+                text: '<span class="nav-item"><img class="nav-logo nav-logo-kafka" src="/icons/kafka.svg" alt="" />Kafka -- Local Practice & the Go Client</span>',
                 link: '/en/open-source/kafka/index'
             }
         ]

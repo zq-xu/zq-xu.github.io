@@ -105,7 +105,7 @@ KRaft mode, so its one broker also acts as the controller.
 
 The producer is the write client: it chooses a partition, batches, compresses, retries and can be
 idempotent. It sends records only to the leader of the target partition; the leader/follower split is
-covered under key mechanisms.
+covered under "Replicas, log storage and write acknowledgement".
 
 - **Partition choice**: with a key it computes `hash(key) % partitions`; without a key it round-robins
   or sticks to one partition, keeping a batch together where possible.
@@ -297,7 +297,7 @@ In short: **log/event streams + throughput + replay → Kafka; task distribution
 low-latency acknowledgement → RabbitMQ-style brokers.**
 
 The local practice in this series uses the official Kafka 3.9.1 image `apache/kafka:3.9.1` in KRaft
-mode; creating and verifying that cluster is covered in [Running Kafka Locally](./local-deployment).
+mode; creating and verifying that cluster is covered in [Running Kafka Locally](./local-deployment.md).
 
 ## Versions and references
 

@@ -74,7 +74,7 @@ Kafka 早期把这些元数据交给外部的 ZooKeeper 管理；从 3.x 起改�
 
 ### 生产者
 
-Producer 是写客户端，负责选分区、攒批、压缩、重试与幂等。它只把消息发给目标分区的 Leader；Leader 与 Follower 的分工在“关键机制”里说明。
+Producer 是写客户端，负责选分区、攒批、压缩、重试与幂等。它只把消息发给目标分区的 Leader；Leader 与 Follower 的分工在“副本、日志与写入确认”里说明。
 
 - **选分区**：带 key 时按 `hash(key) % 分区数` 计算落点；不带 key 时轮询或粘性分配，尽量把一批消息留在同一分区。
 - **批量与压缩**：`batch.size`、`linger.ms` 决定攒批的大小与等待时间；压缩在客户端完成（`compression.type`），Broker 原样存储。

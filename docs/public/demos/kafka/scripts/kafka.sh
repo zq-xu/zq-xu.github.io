@@ -4,21 +4,25 @@
 # No docker compose involved: one docker run, all parameters visible here.
 #
 #   ./scripts/kafka.sh start     create the container if missing, then start it
-#   ./scripts/kafka.sh stop      stop the container
+#   ./scripts/kafka.sh stop      stop the container (the data dir is kept)
 #   ./scripts/kafka.sh restart   stop then start
 #   ./scripts/kafka.sh status    show container status
 #   ./scripts/kafka.sh logs      follow the broker log
-#   ./scripts/kafka.sh reset     remove the container and the data volume
+#   ./scripts/kafka.sh reset     remove the container and the data dir
+#
+# Data lives in a host directory (bind mount), default ~/kafka-demo/data,
+# so it survives container removal and can be backed up directly.
 #
 # Environment overrides:
 #   KAFKA_IMAGE=apache/kafka:3.9.1 KAFKA_PORT=9092 KAFKA_CONTAINER=kafka-demo \
+#   KAFKA_DATA_DIR=$HOME/kafka-demo/data \
 #     ./scripts/kafka.sh start
 
 set -euo pipefail
 
 IMAGE="${KAFKA_IMAGE:-apache/kafka:3.9.1}"
 CONTAINER="${KAFKA_CONTAINER:-kafka-demo}"
-VOLUME="${KAFKA_VOLUME:-kafka-demo-data}"
+DATA_DIR="${KAFKA_DATA_DIR:-$HOME/kafka-demo/data}"
 HOST_PORT="${KAFKA_PORT:-9092}"
 CLUSTER_ID="${CLUSTER_ID:-4L6g3nShT-eMCtK--X86sw}"
 
@@ -27,14 +31,14 @@ usage() {
 Usage: ./scripts/kafka.sh <command>
 
   start     create the container if missing, then start it and wait for healthy
-  stop      stop the container (the data volume is kept)
+  stop      stop the container (the data dir is kept)
   restart   stop then start
   status    show container status
   logs      follow the broker log
-  reset     remove the container and the data volume (all Kafka data is lost)
+  reset     remove the container and the data dir (all Kafka data is lost)
 
 Environment overrides:
-  KAFKA_IMAGE, KAFKA_PORT, KAFKA_CONTAINER, KAFKA_VOLUME, CLUSTER_ID
+  KAFKA_IMAGE, KAFKA_PORT, KAFKA_CONTAINER, KAFKA_DATA_DIR, CLUSTER_ID
 EOF
   exit 1
 }
@@ -75,7 +79,7 @@ start() {
     docker start "$CONTAINER" >/dev/null
   else
     echo "Creating container ${CONTAINER} (image ${IMAGE}, port ${HOST_PORT}->9092)"
-    docker volume create "$VOLUME" >/dev/null
+    mkdir -p "$DATA_DIR"
 
     # Key settings:
     #  KAFKA_PROCESS_ROLES=broker,controller  one node plays both roles (KRaft, no ZooKeeper)
@@ -88,7 +92,7 @@ start() {
       --name "$CONTAINER" \
       --restart unless-stopped \
       -p "${HOST_PORT}:9092" \
-      -v "${VOLUME}:/var/lib/kafka/data" \
+      -v "${DATA_DIR}:/var/lib/kafka/data" \
       -e CLUSTER_ID="$CLUSTER_ID" \
       -e KAFKA_NODE_ID=1 \
       -e KAFKA_PROCESS_ROLES=broker,controller \
@@ -127,7 +131,7 @@ status() {
   if container_exists; then
     docker ps -a --filter "name=^${CONTAINER}$" \
       --format 'NAME={{.Names}}  STATUS={{.Status}}  PORTS={{.Ports}}'
-    echo "data volume: ${VOLUME}"
+    echo "data dir: ${DATA_DIR}"
   else
     echo "Container ${CONTAINER} does not exist"
   fi
@@ -138,9 +142,12 @@ logs() {
 }
 
 reset() {
-  echo "Removing container ${CONTAINER} and volume ${VOLUME} (all Kafka data will be lost)"
+  echo "Removing container ${CONTAINER} and data dir ${DATA_DIR} (all Kafka data will be lost)"
   docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  docker volume rm "$VOLUME" >/dev/null 2>&1 || true
+  if [ -n "$DATA_DIR" ] && [ "$DATA_DIR" != "/" ] && [ -d "$DATA_DIR" ]; then
+    rm -rf "$DATA_DIR"
+    echo "Removed data dir ${DATA_DIR}"
+  fi
   echo "Done; the next start creates a brand new cluster"
 }
 

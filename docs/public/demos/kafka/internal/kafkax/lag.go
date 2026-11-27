@@ -43,7 +43,7 @@ func GroupLag(client sarama.Client, admin sarama.ClusterAdmin, group, topic stri
 			committed = block.Offset
 		}
 
-		end, err := client.GetOffset(topic, p, sarama.OffsetNewest)
+		end, err := getOffset(client, topic, p, sarama.OffsetNewest)
 		if err != nil {
 			return nil, wrap(fmt.Sprintf("fetch end offset of topic %q partition %d", topic, p), "", err)
 		}

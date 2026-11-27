@@ -3,4 +3,5 @@ dist
 cache
 .temp
 .DS_Store
+.mimocode
 docs/public/demos/kind/installation/**/yaml/*.local.yaml

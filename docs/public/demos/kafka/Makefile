@@ -18,8 +18,8 @@ help: ## Show all targets
 	@printf "kafka-demo targets:\n\n"
 	@printf "  Cluster\n"
 	@printf "    make kafka-up        start the single-node Kafka (docker run)\n"
-	@printf "    make kafka-down      stop and remove the container (data volume kept)\n"
-	@printf "    make kafka-reset     remove the container and the data volume\n"
+	@printf "    make kafka-down      stop the container (data kept)\n"
+	@printf "    make kafka-reset     remove the container and the data dir\n"
 	@printf "    make kafka-status    container status\n"
 	@printf "    make kafka-logs      follow the broker log\n\n"
 	@printf "  Verification\n"
@@ -63,7 +63,7 @@ kafka-down: ## Stop Kafka
 kafka-restart: ## Restart Kafka
 	$(KAFKA) restart
 
-kafka-reset: ## Remove the container and the data volume
+kafka-reset: ## Remove the container and the data dir
 	$(KAFKA) reset
 
 kafka-status: ## Container status

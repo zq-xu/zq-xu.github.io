@@ -1,5 +1,5 @@
 ---
-description: "Run a single-node Kafka 3.9.1 locally with the official image (KRaft mode, no ZooKeeper, no JDK on the host): prerequisites and Docker install, two ways to start it with docker run or the script, verification, data persistence, common issues and the gap to production."
+description: "Run a single-node Kafka 3.9.1 locally with the official image (KRaft mode, no ZooKeeper, no JDK on the host): prerequisites and Docker install, docker run and Makefile management, verification, host-directory data persistence, common issues and the gap to production."
 date: 2026-11-12
 recommend: 3
 tag:
@@ -16,7 +16,7 @@ categories:
 
 This setup uses the official Kafka 3.9.1 image `apache/kafka:3.9.1` in KRaft (Kafka Raft — Raft-based metadata management that replaces ZooKeeper) mode: a single node plays both broker and controller, so there is no ZooKeeper and no JDK (Java Development Kit) on the host — everything runs inside the container.
 
-Its only purpose is a local cluster for functional verification and debugging; do not put real data on it. Concepts and selection are covered in [Kafka Concepts and When to Use It](./introduction).
+Data lives in the host directory `~/kafka-demo/data` (configurable), so it survives container restarts and removal and can be inspected and backed up directly. The only purpose of this setup is a local cluster for functional verification and debugging; do not put real data on it. Concepts and selection are covered in [Kafka Concepts and When to Use It](./introduction.md).
 
 ## Prerequisites
 
@@ -26,7 +26,7 @@ Its only purpose is a local cluster for functional verification and debugging; d
 | Memory | At least 2 GB for Docker | The broker uses about 1 GB of heap, the rest is page cache |
 | Port | Host port 9092 free | 9093 is the controller port inside the container and is not published |
 | Java | **Not needed** | Bundled in the image |
-| Disk | 5 GB+ recommended | The default retention is 7 days, so logs keep growing |
+| Disk | 5 GB+ recommended | Data lives in `~/kafka-demo/data`; the default retention is 7 days, so logs keep growing |
 
 ### Install Docker
 
@@ -57,16 +57,16 @@ docker info
 
 ## Option 1: one docker run
 
-Create the volume first, then start the container:
+Create the data directory first, then start the container:
 
 ```bash
-docker volume create kafka-demo-data
+mkdir -p ~/kafka-demo/data
 
 docker run -d \
   --name kafka-demo \
   --restart unless-stopped \
   -p 9092:9092 \
-  -v kafka-demo-data:/var/lib/kafka/data \
+  -v ~/kafka-demo/data:/var/lib/kafka/data \
   -e CLUSTER_ID=4L6g3nShT-eMCtK--X86sw \
   -e KAFKA_NODE_ID=1 \
   -e KAFKA_PROCESS_ROLES=broker,controller \
@@ -97,7 +97,7 @@ The important settings, one by one:
 |---|---|---|
 | `--name` / `--restart` | kafka-demo / unless-stopped | fixed container name, restarted with Docker |
 | `-p` | 9092:9092 | host clients connect on 9092 |
-| `-v` | kafka-demo-data:/var/lib/kafka/data | data in a named volume, survives container recreation |
+| `-v` | ~/kafka-demo/data:/var/lib/kafka/data | data in a host directory, survives container recreation and is easy to back up |
 | `CLUSTER_ID` | fixed string | KRaft cluster id, used to format the storage directories |
 | `KAFKA_NODE_ID` | 1 | node id |
 | `KAFKA_PROCESS_ROLES` | broker,controller | one node plays both roles, no ZooKeeper needed |
@@ -109,33 +109,46 @@ The important settings, one by one:
 | `KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS` | 0 | skips the initial consumer-group rebalance wait for faster local runs |
 | `KAFKA_NUM_PARTITIONS` | 3 | default partition count for auto-created topics |
 | `KAFKA_AUTO_CREATE_TOPICS_ENABLE` | true | convenient for demos, disable in production |
-| `KAFKA_LOG_DIRS` | /var/lib/kafka/data | exactly the volume mount point |
+| `KAFKA_LOG_DIRS` | /var/lib/kafka/data | exactly the mount point of the host directory |
 
 `--health-cmd` runs `kafka-topics.sh --list` inside the container: listing topics proves the broker can really serve. Combined with `docker inspect` you can wait for `healthy` before running clients and avoid the false failure of "connected but the broker is not ready".
 
 > The most common mistake is `ADVERTISED_LISTENERS`: a client connects to 9092 for metadata, and the broker address returned by that metadata is the advertised one. If it contains a container-internal hostname, a client on the host tries to resolve an address that does not exist, which shows up as "connects but always times out".
 
-## Option 2: manage it with the script
+## Option 2: manage it with Makefile and the script
 
-Reading the raw command once is enough; day to day use the script shipped with the demo project. Assuming the repository is cloned locally:
+Reading the raw command once is enough; day to day use the Makefile shipped with the demo project. Assuming the repository is cloned locally, run the following commands in the demo project directory:
 
 ```bash
 git clone https://github.com/zq-xu/zq-xu.github.io.git
 cd zq-xu.github.io/docs/public/demos/kafka
-
-./scripts/kafka.sh start     # create the container if missing, wait until healthy
-./scripts/kafka.sh status    # container status, ports and volume
-./scripts/kafka.sh logs      # follow the broker log (first step when debugging)
-./scripts/kafka.sh stop      # stop the container, keep the data volume
-./scripts/kafka.sh restart   # stop + start
-./scripts/kafka.sh reset     # remove the container and the volume for a clean state
 ```
 
-Overridable environment variables: `KAFKA_IMAGE`, `KAFKA_PORT`, `KAFKA_CONTAINER`, `KAFKA_VOLUME`, `CLUSTER_ID` — no need to edit the file:
+Start, stop and restart with make targets; each target maps to one operation of `scripts/kafka.sh`:
 
 ```bash
-KAFKA_PORT=19092 KAFKA_CONTAINER=kafka-test ./scripts/kafka.sh start
+make kafka-up        # create the container if missing, wait until healthy
+make kafka-status    # container status, ports and data dir
+make kafka-logs      # follow the broker log (first step when debugging)
+make kafka-down      # stop the container, keep the data dir
+make kafka-restart   # stop + start
+make kafka-reset     # remove the container and the data dir for a clean state
 ```
+
+| Target | Behavior | Data |
+|---|---|---|
+| `make kafka-up` | create the container if missing, start and wait for healthy | reads/writes `~/kafka-demo/data` |
+| `make kafka-down` | stop the container | kept |
+| `make kafka-restart` | stop then start | kept |
+| `make kafka-reset` | remove the container and the data dir | **wiped** |
+
+`make help` lists every target, including the Golang verification commands. The underlying script `./scripts/kafka.sh` offers the same operations with environment overrides (`KAFKA_IMAGE`, `KAFKA_PORT`, `KAFKA_CONTAINER`, `KAFKA_DATA_DIR`, `CLUSTER_ID`) — no need to edit the file:
+
+```bash
+KAFKA_PORT=19092 KAFKA_DATA_DIR=$HOME/kafka-test/data ./scripts/kafka.sh start
+```
+
+The result matches `make kafka-up`, only the container name, port and data directory are custom.
 
 ## Verification
 
@@ -165,18 +178,31 @@ docker exec kafka-demo /opt/kafka/bin/kafka-topics.sh \
   --bootstrap-server localhost:9092 --delete --topic quickstart
 ```
 
-Reading back the two lines you just wrote proves that the create topic → produce → consume path works on this machine. Consumer groups, offsets and partitions are then verified one by one in [Kafka Verification with a Golang Project](./golang-verification).
+Reading back the two lines you just wrote proves that the create topic → produce → consume path works on this machine. Consumer groups, offsets and partitions can then be used step by step following [Connecting and Using Kafka with Golang](./golang-client.md).
 
 ## Data persistence and container lifecycle
 
+Data lives in the host directory `~/kafka-demo/data` (`KAFKA_DATA_DIR` overrides it); the container only reads and writes that directory:
+
 | Operation | Data | Notes |
 |---|---|---|
-| `docker stop` / `docker start` | kept | container and volume both survive |
-| `docker rm` then a new `docker run` | kept | the logs stay as long as the volume name is unchanged |
-| `./scripts/kafka.sh reset` | **wiped** | removes container and volume; the next start is a fresh cluster |
-| Image upgrade | kept | the same volume works with a newer version; downgrade across majors is not advised |
+| `make kafka-down` / `make kafka-up` | kept | the container stops, the directory stays |
+| `docker rm` then recreate | kept | the logs stay as long as the data directory is unchanged |
+| `make kafka-reset` | **wiped** | removes container and data dir; the next start is a fresh cluster |
+| Image upgrade | kept | the same directory works with a newer version; downgrade across majors is not advised |
 
-Inspect the volume location with `docker volume inspect kafka-demo-data`.
+Backing up means copying that directory:
+
+```bash
+cp -a ~/kafka-demo/data ~/kafka-demo/data-backup
+```
+
+To migrate data from the old named volume (`kafka-demo-data`) into the host directory, copy it once:
+
+```bash
+docker run --rm -v kafka-demo-data:/from -v "$HOME/kafka-demo/data":/to alpine cp -a /from/. /to/
+docker volume rm kafka-demo-data
+```
 
 ## Common issues
 
@@ -188,6 +214,7 @@ Inspect the volume location with `docker volume inspect kafka-demo-data`.
 | Client reports `NOT_LEADER_FOR_PARTITION` | stale metadata, common right after topic creation | retry, or run `--describe` once |
 | Slow image pull | network or registry mirror | configure a Docker mirror or change network |
 | Fails to start on Apple Silicon | wrong architecture pulled | confirm you use the multi-arch `apache/kafka:3.9.1` |
+| `Permission denied` on Linux | the image runs as uid 1000, data dir ownership mismatch | `sudo chown -R 1000:1000 ~/kafka-demo/data` and retry |
 
 ## Differences from production
 
@@ -202,5 +229,5 @@ Inspect the volume location with `docker volume inspect kafka-demo-data`.
 
 This local setup exists for **functional verification and debugging only**; do not run real data on it.
 
-With the cluster ready, verify production, consumption, consumer groups and offsets step by step in [Kafka Verification with a Golang Project](./golang-verification).
+With the cluster ready, connect and use production, consumption, consumer groups and offsets by following [Connecting and Using Kafka with Golang](./golang-client.md).
 

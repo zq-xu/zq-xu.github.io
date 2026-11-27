@@ -23,8 +23,9 @@ type GroupHandler struct {
 	OnMessage func(*sarama.ConsumerMessage)
 	OnLimit   func()
 
-	mu    sync.Mutex
-	count int
+	mu         sync.Mutex
+	count      int
+	limitFired bool
 }
 
 // Setup runs after every rebalance and before consuming: the assigned
@@ -35,13 +36,12 @@ func (h *GroupHandler) Setup(session sarama.ConsumerGroupSession) error {
 	return nil
 }
 
-// Cleanup runs after all ConsumeClaim calls returned. In manual mode it commits
-// one last time, otherwise the tail records (< CommitEvery) would be replayed
-// after a restart.
+// Cleanup runs after all ConsumeClaim calls returned. It commits marked
+// offsets one last time in both modes: with auto-commit the shutdown may
+// happen before the next commit tick, and in manual mode the tail records
+// (< CommitEvery) would otherwise be replayed after a restart.
 func (h *GroupHandler) Cleanup(session sarama.ConsumerGroupSession) error {
-	if h.ManualCommit {
-		session.Commit()
-	}
+	session.Commit()
 	log.Printf("[rebalance] left member=%s generation=%d", session.MemberID(), session.GenerationID())
 	return nil
 }
@@ -104,13 +104,25 @@ func (h *GroupHandler) tryAcquire() bool {
 	defer h.mu.Unlock()
 
 	if h.Limit > 0 && h.count >= h.Limit {
-		if h.OnLimit != nil {
-			h.OnLimit()
-		}
+		h.notifyLimitLocked()
 		return false
 	}
 	h.count++
+	if h.Limit > 0 && h.count >= h.Limit {
+		h.notifyLimitLocked()
+	}
 	return true
+}
+
+// notifyLimitLocked fires OnLimit exactly once. It runs both when the limit is
+// just reached and when a later record is rejected, so a topic that goes quiet
+// right after the last record still stops the run instead of blocking forever.
+func (h *GroupHandler) notifyLimitLocked() {
+	if h.limitFired || h.OnLimit == nil {
+		return
+	}
+	h.limitFired = true
+	h.OnLimit()
 }
 
 // ConsumeGroup keeps consuming until the context is cancelled or the handler
